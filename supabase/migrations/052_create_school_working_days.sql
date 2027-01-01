@@ -1,3 +1,4 @@
+
 CREATE TABLE school_working_days (
     working_day_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
@@ -23,6 +24,9 @@ CREATE TABLE school_working_days (
 
     deleted_at TIMESTAMPTZ,
 
+    deleted_by UUID
+        REFERENCES user_accounts(user_id),
+
     CONSTRAINT uq_school_working_day
         UNIQUE (tenant_id, day_of_week),
 
@@ -39,11 +43,23 @@ CREATE TABLE school_working_days (
 
     CONSTRAINT chk_school_working_day_deleted
         CHECK (
-            (is_deleted = FALSE AND deleted_at IS NULL)
+            (
+                is_deleted = FALSE
+                AND deleted_at IS NULL
+                AND deleted_by IS NULL
+            )
             OR
-            (is_deleted = TRUE AND deleted_at IS NOT NULL)
+            (
+                is_deleted = TRUE
+                AND deleted_at IS NOT NULL
+                AND deleted_by IS NOT NULL
+            )
         )
 );
 
 CREATE INDEX idx_school_working_days_tenant
     ON school_working_days(tenant_id);
+
+CREATE INDEX idx_school_working_days_active
+    ON school_working_days(tenant_id, day_of_week)
+    WHERE is_deleted = FALSE;

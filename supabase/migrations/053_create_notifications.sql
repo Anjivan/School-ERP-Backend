@@ -1,3 +1,4 @@
+
 CREATE TABLE notifications (
     notification_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
@@ -40,13 +41,11 @@ CREATE TABLE notifications (
 
     notification_status VARCHAR(20) NOT NULL DEFAULT 'active'
         CHECK (
-            notification_status IN (
-                'active',
-                'cancelled'
-            )
+            notification_status IN ('active', 'cancelled')
         ),
 
-    created_by UUID,
+    created_by UUID
+        REFERENCES user_accounts(user_id),
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
@@ -56,11 +55,22 @@ CREATE TABLE notifications (
 
     deleted_at TIMESTAMPTZ,
 
+    deleted_by UUID
+        REFERENCES user_accounts(user_id),
+
     CONSTRAINT chk_notification_deleted
         CHECK (
-            (is_deleted = FALSE AND deleted_at IS NULL)
+            (
+                is_deleted = FALSE
+                AND deleted_at IS NULL
+                AND deleted_by IS NULL
+            )
             OR
-            (is_deleted = TRUE AND deleted_at IS NOT NULL)
+            (
+                is_deleted = TRUE
+                AND deleted_at IS NOT NULL
+                AND deleted_by IS NOT NULL
+            )
         )
 );
 
@@ -74,4 +84,33 @@ CREATE INDEX idx_notifications_created_at
     ON notifications(tenant_id, created_at DESC);
 
 CREATE INDEX idx_notifications_status
-    ON notifications(tenant_id, notification_status);
+    ON notifications(tenant_id, notification_status)
+    WHERE is_deleted = FALSE;
+
+-- Validate that the creator belongs to the same school.
+
+CREATE OR REPLACE FUNCTION validate_notification_creator()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NEW.created_by IS NOT NULL
+       AND NOT EXISTS (
+           SELECT 1
+           FROM school_memberships sm
+           WHERE sm.user_id = NEW.created_by
+             AND sm.tenant_id = NEW.tenant_id
+       ) THEN
+        RAISE EXCEPTION
+            'Notification creator must belong to the same school';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_validate_notification_creator
+BEFORE INSERT OR UPDATE OF tenant_id, created_by
+ON notifications
+FOR EACH ROW
+EXECUTE FUNCTION validate_notification_creator();

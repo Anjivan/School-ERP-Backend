@@ -1,3 +1,4 @@
+
 CREATE TABLE push_subscriptions (
     subscription_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
@@ -46,16 +47,67 @@ CREATE TABLE push_subscriptions (
 
     deleted_at TIMESTAMPTZ,
 
+    deleted_by UUID
+        REFERENCES user_accounts(user_id),
+
     CONSTRAINT uq_push_subscription_endpoint
-        UNIQUE (endpoint),
+        UNIQUE (tenant_id, endpoint),
 
     CONSTRAINT chk_push_subscription_deleted
         CHECK (
-            (is_deleted = FALSE AND deleted_at IS NULL)
+            (
+                is_deleted = FALSE
+                AND deleted_at IS NULL
+                AND deleted_by IS NULL
+            )
             OR
-            (is_deleted = TRUE AND deleted_at IS NOT NULL)
+            (
+                is_deleted = TRUE
+                AND deleted_at IS NOT NULL
+                AND deleted_by IS NOT NULL
+            )
         )
 );
+
+-- Validate that the subscription user belongs to the same school.
+
+CREATE OR REPLACE FUNCTION validate_push_subscription()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM school_memberships
+        WHERE tenant_id = NEW.tenant_id
+          AND user_id = NEW.user_id
+    ) THEN
+        RAISE EXCEPTION
+            'Push subscription user must belong to the same school';
+    END IF;
+
+    IF NEW.deleted_by IS NOT NULL
+       AND NOT EXISTS (
+           SELECT 1
+           FROM school_memberships
+           WHERE tenant_id = NEW.tenant_id
+             AND user_id = NEW.deleted_by
+       ) THEN
+        RAISE EXCEPTION
+            'Deleted-by user must belong to the same school';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_validate_push_subscription
+BEFORE INSERT OR UPDATE OF tenant_id, user_id, deleted_by
+ON push_subscriptions
+FOR EACH ROW
+EXECUTE FUNCTION validate_push_subscription();
+
+-- Indexes
 
 CREATE INDEX idx_push_subscriptions_tenant
     ON push_subscriptions(tenant_id);
@@ -66,4 +118,4 @@ CREATE INDEX idx_push_subscriptions_user
 CREATE INDEX idx_push_subscriptions_active
     ON push_subscriptions(tenant_id, user_id)
     WHERE subscription_status = 'active'
-    AND is_deleted = FALSE;
+      AND is_deleted = FALSE;

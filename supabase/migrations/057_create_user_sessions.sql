@@ -1,3 +1,4 @@
+
 CREATE TABLE user_sessions (
     session_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
@@ -49,6 +50,60 @@ CREATE TABLE user_sessions (
             (session_status <> 'revoked' AND revoked_at IS NULL)
         )
 );
+
+-- Validate tenant membership and revoking user.
+-- NULL tenant_id is allowed for platform-level sessions.
+
+CREATE OR REPLACE FUNCTION validate_user_session()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NEW.tenant_id IS NOT NULL
+       AND NOT EXISTS (
+           SELECT 1
+           FROM school_memberships
+           WHERE tenant_id = NEW.tenant_id
+             AND user_id = NEW.user_id
+       ) THEN
+        RAISE EXCEPTION
+            'Session user must belong to the selected school';
+    END IF;
+
+    IF NEW.revoked_by IS NOT NULL THEN
+
+        IF NEW.tenant_id IS NOT NULL THEN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM school_memberships
+                WHERE tenant_id = NEW.tenant_id
+                  AND user_id = NEW.revoked_by
+            ) THEN
+                RAISE EXCEPTION
+                    'Revoking user must belong to the same school';
+            END IF;
+        ELSE
+            IF NOT EXISTS (
+                SELECT 1
+                FROM user_accounts
+                WHERE user_id = NEW.revoked_by
+            ) THEN
+                RAISE EXCEPTION
+                    'Revoking user does not exist';
+            END IF;
+        END IF;
+
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_validate_user_session
+BEFORE INSERT OR UPDATE OF user_id, tenant_id, revoked_by
+ON user_sessions
+FOR EACH ROW
+EXECUTE FUNCTION validate_user_session();
 
 CREATE INDEX idx_user_sessions_user
     ON user_sessions(user_id);
