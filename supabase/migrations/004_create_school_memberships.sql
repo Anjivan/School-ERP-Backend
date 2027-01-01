@@ -1,8 +1,8 @@
 
--- ============================================
+-- ============================================================
 -- Migration 004: Create School Memberships Table
--- Vision Reality Multi-Tenant ERP
--- ============================================
+-- Vision Reality — Multi-Tenant White-Label School ERP
+-- ============================================================
 
 CREATE TABLE public.school_memberships (
 
@@ -25,15 +25,19 @@ CREATE TABLE public.school_memberships (
         REFERENCES public.schools(tenant_id)
         ON DELETE RESTRICT,
 
-    -- Prevent duplicate memberships,
-    -- including soft-deleted memberships
+    -- One membership record per user per school.
+    -- Reactivate or restore an existing record when required.
     CONSTRAINT uq_school_memberships_user_tenant
         UNIQUE (user_id, tenant_id),
 
     -- Membership status
     membership_status VARCHAR(20) NOT NULL DEFAULT 'active'
         CHECK (
-            membership_status IN ('active', 'inactive', 'suspended')
+            membership_status IN (
+                'active',
+                'inactive',
+                'suspended'
+            )
         ),
 
     -- Membership date
@@ -42,6 +46,7 @@ CREATE TABLE public.school_memberships (
     -- Creation and modification tracking
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_by UUID,
+
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_by UUID,
 
@@ -53,33 +58,75 @@ CREATE TABLE public.school_memberships (
     -- Deletion consistency
     CONSTRAINT chk_school_memberships_deletion_status
         CHECK (
-            (is_deleted = FALSE
+            (
+                is_deleted = FALSE
                 AND deleted_at IS NULL
-                AND deleted_by IS NULL)
+                AND deleted_by IS NULL
+            )
             OR
-            (is_deleted = TRUE
-                AND deleted_at IS NOT NULL)
-        )
+            (
+                is_deleted = TRUE
+                AND deleted_at IS NOT NULL
+            )
+        ),
 
+    -- Audit user references
+    CONSTRAINT fk_school_memberships_created_by
+        FOREIGN KEY (created_by)
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_school_memberships_updated_by
+        FOREIGN KEY (updated_by)
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT fk_school_memberships_deleted_by
+        FOREIGN KEY (deleted_by)
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT
 );
 
--- Index for user membership lookup
+-- ============================================================
+-- Indexes
+-- ============================================================
+
 CREATE INDEX idx_school_memberships_user_id
-ON public.school_memberships (user_id);
+    ON public.school_memberships (user_id);
 
--- Index for tenant membership lookup
 CREATE INDEX idx_school_memberships_tenant_id
-ON public.school_memberships (tenant_id);
+    ON public.school_memberships (tenant_id);
 
--- Index for membership status filtering
+CREATE INDEX idx_school_memberships_active
+    ON public.school_memberships (tenant_id, user_id)
+    WHERE is_deleted = FALSE
+      AND membership_status = 'active';
+
 CREATE INDEX idx_school_memberships_status
-ON public.school_memberships (membership_status);
+    ON public.school_memberships (tenant_id, membership_status);
 
--- Index for deleted memberships / Recycle Bin
 CREATE INDEX idx_school_memberships_deleted
-ON public.school_memberships (deleted_at)
-WHERE is_deleted = TRUE;
+    ON public.school_memberships (deleted_at DESC)
+    WHERE is_deleted = TRUE;
 
--- ============================================
+-- ============================================================
+-- Automatic updated_at handling
+-- Reuses the function created in Migration 001.
+-- ============================================================
+
+CREATE TRIGGER trg_school_memberships_updated_at
+BEFORE UPDATE ON public.school_memberships
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+-- ============================================================
+-- Row Level Security
+-- Detailed tenant membership policies will be added during
+-- the security phase.
+-- ============================================================
+
+ALTER TABLE public.school_memberships ENABLE ROW LEVEL SECURITY;
+
+-- ============================================================
 -- End of Migration 004
--- ============================================
+-- ============================================================

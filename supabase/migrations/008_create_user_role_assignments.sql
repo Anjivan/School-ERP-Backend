@@ -5,62 +5,60 @@
 -- ============================================
 
 CREATE TABLE public.user_role_assignments (
-
-    -- Primary identification
     assignment_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    -- Tenant identification
-    tenant_id UUID NOT NULL,
+    tenant_id UUID NOT NULL
+        REFERENCES public.schools(tenant_id)
+        ON DELETE RESTRICT,
 
-    -- Membership relationship
-    membership_id UUID NOT NULL,
-
-    CONSTRAINT fk_user_role_assignments_membership
-        FOREIGN KEY (membership_id)
+    membership_id UUID NOT NULL
         REFERENCES public.school_memberships(membership_id)
         ON DELETE RESTRICT,
 
-    -- Role relationship
-    role_id UUID NOT NULL,
-
-    CONSTRAINT fk_user_role_assignments_role
-        FOREIGN KEY (role_id)
+    role_id UUID NOT NULL
         REFERENCES public.roles(role_id)
         ON DELETE RESTRICT,
 
-    -- Prevent duplicate assignments,
-    -- including soft-deleted assignments
-    CONSTRAINT uq_user_role_assignments_membership_role
-        UNIQUE (membership_id, role_id),
+    assignment_status VARCHAR(20) NOT NULL DEFAULT 'active',
 
-    -- Assignment status
-    assignment_status VARCHAR(20) NOT NULL DEFAULT 'active'
-        CHECK (
-            assignment_status IN ('active', 'inactive')
-        ),
-
-    -- Creation and modification tracking
+    -- Audit information
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_by UUID,
+    created_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
+
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_by UUID,
+    updated_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
     -- Soft deletion
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_at TIMESTAMPTZ,
-    deleted_by UUID,
+    deleted_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
-    -- Deletion consistency
+    CONSTRAINT uq_user_role_assignments_membership_role
+        UNIQUE (membership_id, role_id),
+
+    CONSTRAINT chk_user_role_assignments_status
+        CHECK (assignment_status IN ('active', 'inactive')),
+
     CONSTRAINT chk_user_role_assignments_deletion_status
         CHECK (
-            (is_deleted = FALSE
+            (
+                is_deleted = FALSE
                 AND deleted_at IS NULL
-                AND deleted_by IS NULL)
+                AND deleted_by IS NULL
+            )
             OR
-            (is_deleted = TRUE
-                AND deleted_at IS NOT NULL)
+            (
+                is_deleted = TRUE
+                AND deleted_at IS NOT NULL
+                AND deleted_by IS NOT NULL
+            )
         )
-
 );
 
 -- ============================================
@@ -77,11 +75,10 @@ DECLARE
     membership_deleted BOOLEAN;
 
     role_tenant_id UUID;
-    role_code_value VARCHAR(100);
+    role_code_value VARCHAR(150);
     role_deleted BOOLEAN;
 BEGIN
-
-    -- Get membership information
+    -- Validate school membership
     SELECT
         tenant_id,
         membership_status,
@@ -97,16 +94,17 @@ BEGIN
         RAISE EXCEPTION 'School membership does not exist';
     END IF;
 
-    -- Prevent assignments to inactive or deleted memberships
-    IF membership_deleted = TRUE
+    IF membership_deleted
         OR membership_status_value <> 'active' THEN
-        RAISE EXCEPTION 'Cannot assign a role to an inactive or deleted membership';
+        RAISE EXCEPTION
+            'Cannot assign a role to an inactive or deleted membership';
     END IF;
 
-    -- Automatically derive tenant from membership
+    -- Derive tenant from the membership.
+    -- Do not trust a tenant_id supplied by the application.
     NEW.tenant_id := membership_tenant_id;
 
-    -- Get role information
+    -- Validate role
     SELECT
         tenant_id,
         role_code,
@@ -122,28 +120,27 @@ BEGIN
         RAISE EXCEPTION 'Role does not exist';
     END IF;
 
-    -- Prevent assignment of deleted roles
-    IF role_deleted = TRUE THEN
+    IF role_deleted THEN
         RAISE EXCEPTION 'Cannot assign a deleted role';
     END IF;
 
-    -- Prevent cross-school custom role assignments
+    -- Global roles can be assigned to school memberships,
+    -- except the platform Super Admin role.
     IF role_tenant_id IS NOT NULL
         AND role_tenant_id <> membership_tenant_id THEN
-        RAISE EXCEPTION 'Cannot assign a role belonging to another school';
+        RAISE EXCEPTION
+            'Cannot assign a role belonging to another school';
     END IF;
 
-    -- Platform Super Admin is never a school-level role
     IF UPPER(role_code_value) = 'PLATFORM_SUPER_ADMIN' THEN
-        RAISE EXCEPTION 'Platform Super Admin cannot be assigned through school memberships';
+        RAISE EXCEPTION
+            'Platform Super Admin cannot be assigned through school memberships';
     END IF;
 
     RETURN NEW;
-
 END;
 $$;
 
--- Automatically validate assignments before insertion or updates
 CREATE TRIGGER trg_validate_user_role_assignment
 BEFORE INSERT OR UPDATE OF membership_id, role_id, tenant_id
 ON public.user_role_assignments
@@ -154,26 +151,43 @@ EXECUTE FUNCTION public.validate_user_role_assignment();
 -- Indexes
 -- ============================================
 
--- Tenant-based assignment lookup
 CREATE INDEX idx_user_role_assignments_tenant_id
-ON public.user_role_assignments (tenant_id);
+    ON public.user_role_assignments (tenant_id);
 
--- Membership-based role lookup
 CREATE INDEX idx_user_role_assignments_membership_id
-ON public.user_role_assignments (membership_id);
+    ON public.user_role_assignments (membership_id);
 
--- Role-based user lookup
 CREATE INDEX idx_user_role_assignments_role_id
-ON public.user_role_assignments (role_id);
+    ON public.user_role_assignments (role_id);
 
--- Assignment status lookup
 CREATE INDEX idx_user_role_assignments_status
-ON public.user_role_assignments (assignment_status);
+    ON public.user_role_assignments (assignment_status);
 
--- Recycle Bin lookup
+CREATE INDEX idx_user_role_assignments_active
+    ON public.user_role_assignments (tenant_id, membership_id)
+    WHERE is_deleted = FALSE
+      AND assignment_status = 'active';
+
 CREATE INDEX idx_user_role_assignments_deleted
-ON public.user_role_assignments (deleted_at)
-WHERE is_deleted = TRUE;
+    ON public.user_role_assignments (deleted_at)
+    WHERE is_deleted = TRUE;
+
+-- ============================================
+-- Updated Timestamp Trigger
+-- ============================================
+
+CREATE TRIGGER trg_user_role_assignments_updated_at
+BEFORE UPDATE ON public.user_role_assignments
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+-- ============================================
+-- Row Level Security
+-- ============================================
+
+ALTER TABLE public.user_role_assignments ENABLE ROW LEVEL SECURITY;
+
+-- RLS policies will be added during the security migration phase.
 
 -- ============================================
 -- End of Migration 008
