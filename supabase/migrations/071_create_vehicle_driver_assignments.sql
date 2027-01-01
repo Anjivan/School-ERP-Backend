@@ -77,6 +77,8 @@ DECLARE
     v_driver_status VARCHAR(20);
     v_licence_expiry DATE;
 
+    v_required_licence_valid_until DATE;
+
     v_membership_status VARCHAR(20);
     v_membership_deleted BOOLEAN;
     v_user_id UUID;
@@ -125,13 +127,19 @@ BEGIN
         WHERE driver_id = NEW.driver_id
         FOR UPDATE;
 
+        v_required_licence_valid_until :=
+            COALESCE(
+                NEW.assignment_end_date,
+                GREATEST(NEW.assignment_start_date, CURRENT_DATE)
+            );
+
         IF NOT FOUND
            OR v_driver_tenant <> NEW.tenant_id
            OR v_driver_deleted = TRUE
            OR v_driver_status <> 'active'
-           OR v_licence_expiry < NEW.assignment_start_date THEN
+           OR v_licence_expiry < v_required_licence_valid_until THEN
             RAISE EXCEPTION
-                'Active assignment requires an eligible driver with a valid licence';
+                'Active assignment requires an eligible driver whose licence remains valid through the assignment period';
         END IF;
 
         PERFORM pg_advisory_xact_lock(
