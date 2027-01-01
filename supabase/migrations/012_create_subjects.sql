@@ -5,27 +5,48 @@
 -- ============================================
 
 CREATE TABLE public.subjects (
-
-    -- Primary identification
     subject_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    -- Tenant relationship
-    tenant_id UUID NOT NULL,
-
-    CONSTRAINT fk_subjects_tenant
-        FOREIGN KEY (tenant_id)
+    tenant_id UUID NOT NULL
         REFERENCES public.schools(tenant_id)
         ON DELETE RESTRICT,
 
-    -- Subject identification
     subject_code VARCHAR(50) NOT NULL,
     subject_name VARCHAR(150) NOT NULL,
 
-    -- Subject information
     description TEXT,
 
-    -- Subject classification
-    subject_type VARCHAR(30) NOT NULL DEFAULT 'regular'
+    subject_type VARCHAR(30) NOT NULL DEFAULT 'regular',
+
+    display_order INTEGER NOT NULL DEFAULT 0,
+
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+
+    -- Audit information
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
+
+    -- Soft deletion
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted_at TIMESTAMPTZ,
+    deleted_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
+
+    CONSTRAINT chk_subjects_code_not_empty
+        CHECK (btrim(subject_code) <> ''),
+
+    CONSTRAINT chk_subjects_name_not_empty
+        CHECK (btrim(subject_name) <> ''),
+
+    CONSTRAINT chk_subjects_type
         CHECK (
             subject_type IN (
                 'regular',
@@ -37,72 +58,66 @@ CREATE TABLE public.subjects (
             )
         ),
 
-    -- Display ordering
-    display_order INTEGER NOT NULL DEFAULT 0,
+    CONSTRAINT chk_subjects_display_order
+        CHECK (display_order >= 0),
 
-    -- Subject status
-    status VARCHAR(20) NOT NULL DEFAULT 'active'
-        CHECK (
-            status IN ('active', 'inactive')
-        ),
+    CONSTRAINT chk_subjects_status
+        CHECK (status IN ('active', 'inactive')),
 
-    -- Creation and modification tracking
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_by UUID,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_by UUID,
-
-    -- Soft deletion
-    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
-    deleted_at TIMESTAMPTZ,
-    deleted_by UUID,
-
-    -- Prevent duplicate subject codes within a school,
-    -- including soft-deleted subjects.
-    CONSTRAINT uq_subjects_tenant_code
-        UNIQUE (tenant_id, subject_code),
-
-    -- Deletion consistency
     CONSTRAINT chk_subjects_deletion_status
         CHECK (
-            (is_deleted = FALSE
+            (
+                is_deleted = FALSE
                 AND deleted_at IS NULL
-                AND deleted_by IS NULL)
+                AND deleted_by IS NULL
+            )
             OR
-            (is_deleted = TRUE
-                AND deleted_at IS NOT NULL)
-        )
+            (
+                is_deleted = TRUE
+                AND deleted_at IS NOT NULL
+                AND deleted_by IS NOT NULL
+            )
+        ),
 
+    -- Restore deleted subjects instead of duplicating codes.
+    CONSTRAINT uq_subjects_tenant_code
+        UNIQUE (tenant_id, subject_code)
 );
 
 -- ============================================
 -- Indexes
 -- ============================================
 
--- Tenant lookup
 CREATE INDEX idx_subjects_tenant_id
-ON public.subjects (tenant_id);
+    ON public.subjects (tenant_id);
 
--- Subject name lookup
 CREATE INDEX idx_subjects_name
-ON public.subjects (tenant_id, subject_name);
+    ON public.subjects (tenant_id, subject_name);
 
--- Subject type lookup
 CREATE INDEX idx_subjects_type
-ON public.subjects (tenant_id, subject_type);
+    ON public.subjects (tenant_id, subject_type);
 
--- Subject ordering
 CREATE INDEX idx_subjects_display_order
-ON public.subjects (tenant_id, display_order);
+    ON public.subjects (tenant_id, display_order);
 
--- Subject status lookup
 CREATE INDEX idx_subjects_status
-ON public.subjects (tenant_id, status);
+    ON public.subjects (tenant_id, status)
+    WHERE is_deleted = FALSE;
 
--- Recycle Bin lookup
 CREATE INDEX idx_subjects_deleted
-ON public.subjects (deleted_at)
-WHERE is_deleted = TRUE;
+    ON public.subjects (deleted_at)
+    WHERE is_deleted = TRUE;
+
+-- Updated timestamp trigger
+CREATE TRIGGER trg_subjects_updated_at
+BEFORE UPDATE ON public.subjects
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+-- Enable Row Level Security
+ALTER TABLE public.subjects ENABLE ROW LEVEL SECURITY;
+
+-- RLS policies will be added during the security migration phase.
 
 -- ============================================
 -- End of Migration 012

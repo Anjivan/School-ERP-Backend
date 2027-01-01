@@ -1,29 +1,21 @@
 
 -- ============================================
--- Migration 031: Create Examination Types
+-- Migration 031: Examination Types
 -- Vision Reality Multi-Tenant ERP
 -- ============================================
 
 CREATE TABLE public.examination_types (
-
-    -- Primary identification
     examination_type_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    -- Tenant relationship
-    tenant_id UUID NOT NULL,
-
-    CONSTRAINT fk_examination_types_tenant
-        FOREIGN KEY (tenant_id)
+    tenant_id UUID NOT NULL
         REFERENCES public.schools(tenant_id)
         ON DELETE RESTRICT,
 
-    -- Examination type information
     examination_type_code VARCHAR(50) NOT NULL,
     examination_type_name VARCHAR(150) NOT NULL,
 
     description TEXT,
 
-    -- Examination classification
     examination_category VARCHAR(30) NOT NULL DEFAULT 'academic'
         CHECK (
             examination_category IN (
@@ -35,68 +27,98 @@ CREATE TABLE public.examination_types (
             )
         ),
 
-    -- Display ordering
     display_order INTEGER NOT NULL DEFAULT 0,
 
-    -- Status
     status VARCHAR(20) NOT NULL DEFAULT 'active'
-        CHECK (
-            status IN (
-                'active',
-                'inactive'
-            )
-        ),
+        CHECK (status IN ('active', 'inactive')),
 
-    -- Creation and modification tracking
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_by UUID,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_by UUID,
+    created_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
-    -- Soft deletion
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
+
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_at TIMESTAMPTZ,
-    deleted_by UUID,
+    deleted_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
-    -- Unique examination type code per school
     CONSTRAINT uq_examination_types_tenant_code
         UNIQUE (tenant_id, examination_type_code),
 
-    -- Deletion consistency
-    CONSTRAINT chk_examination_types_deletion_status
+    CONSTRAINT chk_examination_types_code
         CHECK (
-            (is_deleted = FALSE
-                AND deleted_at IS NULL
-                AND deleted_by IS NULL)
-            OR
-            (is_deleted = TRUE
-                AND deleted_at IS NOT NULL)
-        )
+            btrim(examination_type_code) <> ''
+            AND examination_type_code = btrim(examination_type_code)
+        ),
 
+    CONSTRAINT chk_examination_types_name
+        CHECK (btrim(examination_type_name) <> ''),
+
+    CONSTRAINT chk_examination_types_display_order
+        CHECK (display_order >= 0),
+
+    CONSTRAINT chk_examination_types_deletion
+        CHECK (
+            (
+                is_deleted = FALSE
+                AND deleted_at IS NULL
+                AND deleted_by IS NULL
+            )
+            OR
+            (
+                is_deleted = TRUE
+                AND deleted_at IS NOT NULL
+                AND deleted_by IS NOT NULL
+            )
+        )
 );
 
 -- ============================================
 -- Indexes
 -- ============================================
 
-CREATE INDEX idx_examination_types_tenant_id
-ON public.examination_types (tenant_id);
+CREATE INDEX idx_examination_types_tenant
+    ON public.examination_types (tenant_id);
 
 CREATE INDEX idx_examination_types_name
-ON public.examination_types (tenant_id, examination_type_name);
+    ON public.examination_types (tenant_id, examination_type_name);
 
 CREATE INDEX idx_examination_types_category
-ON public.examination_types (tenant_id, examination_category);
+    ON public.examination_types (tenant_id, examination_category);
 
 CREATE INDEX idx_examination_types_status
-ON public.examination_types (tenant_id, status);
+    ON public.examination_types (tenant_id, status)
+    WHERE is_deleted = FALSE;
 
 CREATE INDEX idx_examination_types_display_order
-ON public.examination_types (tenant_id, display_order);
+    ON public.examination_types (tenant_id, display_order);
 
 CREATE INDEX idx_examination_types_deleted
-ON public.examination_types (tenant_id, deleted_at)
-WHERE is_deleted = TRUE;
+    ON public.examination_types (tenant_id, deleted_at)
+    WHERE is_deleted = TRUE;
+
+-- ============================================
+-- Updated Timestamp Trigger
+-- ============================================
+
+CREATE TRIGGER trg_examination_types_updated_at
+BEFORE UPDATE ON public.examination_types
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+-- ============================================
+-- Row Level Security
+-- ============================================
+
+ALTER TABLE public.examination_types ENABLE ROW LEVEL SECURITY;
+
+-- RLS policies will be added during the security migration phase.
 
 -- ============================================
 -- End of Migration 031

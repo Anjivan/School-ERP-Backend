@@ -1,42 +1,50 @@
--- =====================================================
--- Migration 037: Examination Report Card Remarks
--- =====================================================
 
-CREATE TABLE examination_report_remarks (
+-- ============================================
+-- Migration 037: Examination Report Remarks
+-- Vision Reality Multi-Tenant ERP
+-- ============================================
 
+CREATE TABLE public.examination_report_remarks (
     report_remark_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
     tenant_id UUID NOT NULL
-        REFERENCES schools(tenant_id),
+        REFERENCES public.schools(tenant_id)
+        ON DELETE RESTRICT,
 
     examination_id UUID NOT NULL
-        REFERENCES examinations(examination_id),
+        REFERENCES public.examinations(examination_id)
+        ON DELETE RESTRICT,
 
     student_id UUID NOT NULL
-        REFERENCES students(student_id),
+        REFERENCES public.students(student_id)
+        ON DELETE RESTRICT,
 
     enrollment_id UUID NOT NULL
-        REFERENCES student_enrollments(enrollment_id),
+        REFERENCES public.student_enrollments(enrollment_id)
+        ON DELETE RESTRICT,
 
     teacher_remarks TEXT,
-
     principal_remarks TEXT,
-
     attendance_remarks TEXT,
 
     entered_by UUID
-        REFERENCES user_accounts(user_id),
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_at TIMESTAMPTZ,
 
     deleted_by UUID
-        REFERENCES user_accounts(user_id),
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
     CONSTRAINT uq_examination_student_remarks
         UNIQUE (examination_id, student_id),
@@ -46,161 +54,183 @@ CREATE TABLE examination_report_remarks (
             (
                 is_deleted = FALSE
                 AND deleted_at IS NULL
+                AND deleted_by IS NULL
             )
             OR
             (
                 is_deleted = TRUE
                 AND deleted_at IS NOT NULL
+                AND deleted_by IS NOT NULL
             )
         )
-
 );
 
+-- ============================================
+-- Validate Report Remark Relationships
+-- ============================================
 
--- =====================================================
--- Validate Examination Report Remark Relationships
--- =====================================================
-
-CREATE OR REPLACE FUNCTION validate_examination_report_remark()
+CREATE OR REPLACE FUNCTION public.validate_examination_report_remark()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 DECLARE
     v_exam_tenant UUID;
     v_exam_year UUID;
+    v_exam_deleted BOOLEAN;
+
+    v_exam_class UUID;
+    v_exam_section UUID;
+    v_exam_class_section_id UUID;
+
+    v_class_section_tenant UUID;
+    v_class_section_deleted BOOLEAN;
+    v_participation_status VARCHAR(20);
 
     v_student_tenant UUID;
+    v_student_deleted BOOLEAN;
 
     v_enrollment_tenant UUID;
     v_enrollment_student UUID;
+    v_enrollment_class UUID;
+    v_enrollment_section UUID;
     v_enrollment_year UUID;
+    v_enrollment_deleted BOOLEAN;
 BEGIN
-
-    -- Validate examination
-
-    SELECT tenant_id, academic_year_id
-    INTO v_exam_tenant, v_exam_year
-    FROM examinations
+    -- Validate examination.
+    SELECT tenant_id, academic_year_id, is_deleted
+    INTO v_exam_tenant, v_exam_year, v_exam_deleted
+    FROM public.examinations
     WHERE examination_id = NEW.examination_id
-      AND is_deleted = FALSE;
+    FOR SHARE;
 
-    IF NOT FOUND THEN
-        RAISE EXCEPTION
-            'Invalid or deleted examination.';
+    IF NOT FOUND
+        OR v_exam_tenant <> NEW.tenant_id
+        OR v_exam_deleted THEN
+        RAISE EXCEPTION 'Invalid examination';
     END IF;
 
-
-    -- Validate student
-
-    SELECT tenant_id
-    INTO v_student_tenant
-    FROM students
+    -- Validate student.
+    SELECT tenant_id, is_deleted
+    INTO v_student_tenant, v_student_deleted
+    FROM public.students
     WHERE student_id = NEW.student_id
-      AND is_deleted = FALSE;
+    FOR SHARE;
 
-    IF NOT FOUND THEN
-        RAISE EXCEPTION
-            'Invalid or deleted student.';
+    IF NOT FOUND
+        OR v_student_tenant <> NEW.tenant_id
+        OR v_student_deleted THEN
+        RAISE EXCEPTION 'Invalid student';
     END IF;
 
-
-    -- Validate enrollment
-
+    -- Validate enrollment.
     SELECT
         tenant_id,
         student_id,
-        academic_year_id
+        class_id,
+        section_id,
+        academic_year_id,
+        is_deleted
     INTO
         v_enrollment_tenant,
         v_enrollment_student,
-        v_enrollment_year
-    FROM student_enrollments
+        v_enrollment_class,
+        v_enrollment_section,
+        v_enrollment_year,
+        v_enrollment_deleted
+    FROM public.student_enrollments
     WHERE enrollment_id = NEW.enrollment_id
-      AND is_deleted = FALSE;
+    FOR SHARE;
+
+    IF NOT FOUND
+        OR v_enrollment_tenant <> NEW.tenant_id
+        OR v_enrollment_deleted THEN
+        RAISE EXCEPTION 'Invalid student enrollment';
+    END IF;
+
+    IF v_enrollment_student <> NEW.student_id THEN
+        RAISE EXCEPTION
+            'Enrollment does not belong to the selected student';
+    END IF;
+
+    IF v_enrollment_year <> v_exam_year THEN
+        RAISE EXCEPTION
+            'Student enrollment does not match the examination academic year';
+    END IF;
+
+    -- Find the student's examination class-section.
+    SELECT
+        ecs.examination_class_section_id,
+        ecs.class_id,
+        ecs.section_id
+    INTO
+        v_exam_class_section_id,
+        v_exam_class,
+        v_exam_section
+    FROM public.examination_class_sections ecs
+    WHERE ecs.examination_id = NEW.examination_id
+      AND ecs.tenant_id = NEW.tenant_id
+      AND ecs.is_deleted = FALSE
+      AND ecs.participation_status = 'active'
+      AND ecs.class_id = v_enrollment_class
+      AND ecs.section_id = v_enrollment_section
+    FOR SHARE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION
-            'Invalid or deleted student enrollment.';
+            'Student enrollment does not belong to a participating examination class-section';
     END IF;
-
-
-    -- Validate tenant ownership
-
-    IF NEW.tenant_id <> v_exam_tenant
-       OR NEW.tenant_id <> v_student_tenant
-       OR NEW.tenant_id <> v_enrollment_tenant THEN
-
-        RAISE EXCEPTION
-            'Report remarks must belong to the same school.';
-
-    END IF;
-
-
-    -- Validate student and enrollment
-
-    IF NEW.student_id <> v_enrollment_student THEN
-
-        RAISE EXCEPTION
-            'Enrollment does not belong to the selected student.';
-
-    END IF;
-
-
-    -- Validate academic year
-
-    IF v_exam_year <> v_enrollment_year THEN
-
-        RAISE EXCEPTION
-            'Student enrollment does not match the examination academic year.';
-
-    END IF;
-
 
     RETURN NEW;
-
 END;
 $$;
 
-
--- =====================================================
--- Create Validation Trigger
--- =====================================================
-
 CREATE TRIGGER trg_validate_examination_report_remark
-
 BEFORE INSERT OR UPDATE OF
     tenant_id,
     examination_id,
     student_id,
     enrollment_id
-
-ON examination_report_remarks
-
+ON public.examination_report_remarks
 FOR EACH ROW
+EXECUTE FUNCTION public.validate_examination_report_remark();
 
-EXECUTE FUNCTION validate_examination_report_remark();
-
-
--- =====================================================
+-- ============================================
 -- Indexes
--- =====================================================
+-- ============================================
 
 CREATE INDEX idx_examination_report_remarks_tenant
-    ON examination_report_remarks(tenant_id);
+    ON public.examination_report_remarks (tenant_id);
 
 CREATE INDEX idx_examination_report_remarks_exam
-    ON examination_report_remarks(examination_id);
+    ON public.examination_report_remarks (examination_id);
 
 CREATE INDEX idx_examination_report_remarks_student
-    ON examination_report_remarks(student_id);
+    ON public.examination_report_remarks (student_id);
 
 CREATE INDEX idx_examination_report_remarks_enrollment
-    ON examination_report_remarks(enrollment_id);
+    ON public.examination_report_remarks (enrollment_id);
 
 CREATE INDEX idx_examination_report_remarks_deleted
-    ON examination_report_remarks(is_deleted);
+    ON public.examination_report_remarks (tenant_id, deleted_at)
+    WHERE is_deleted = TRUE;
 
+-- ============================================
+-- Updated Timestamp Trigger
+-- ============================================
 
--- =====================================================
+CREATE TRIGGER trg_examination_report_remarks_updated_at
+BEFORE UPDATE ON public.examination_report_remarks
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+-- ============================================
+-- Row Level Security
+-- ============================================
+
+ALTER TABLE public.examination_report_remarks ENABLE ROW LEVEL SECURITY;
+
+-- RLS policies will be added during the security migration phase.
+
+-- ============================================
 -- End of Migration 037
--- =====================================================
+-- ============================================

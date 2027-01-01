@@ -1,99 +1,70 @@
 
 -- ============================================
--- Migration 027: Create Student Attendance
+-- Migration 027: Student Attendance
 -- Vision Reality Multi-Tenant ERP
 -- ============================================
 
 CREATE TABLE public.student_attendance (
-
-    -- Primary identification
     attendance_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
-    -- Tenant relationship
-    tenant_id UUID NOT NULL,
-
-    CONSTRAINT fk_student_attendance_tenant
-        FOREIGN KEY (tenant_id)
+    tenant_id UUID NOT NULL
         REFERENCES public.schools(tenant_id)
         ON DELETE RESTRICT,
 
-    -- Student relationship
-    student_id UUID NOT NULL,
-
-    CONSTRAINT fk_student_attendance_student
-        FOREIGN KEY (student_id)
+    student_id UUID NOT NULL
         REFERENCES public.students(student_id)
         ON DELETE RESTRICT,
 
-    -- Enrollment relationship
-    enrollment_id UUID NOT NULL,
-
-    CONSTRAINT fk_student_attendance_enrollment
-        FOREIGN KEY (enrollment_id)
+    enrollment_id UUID NOT NULL
         REFERENCES public.student_enrollments(enrollment_id)
         ON DELETE RESTRICT,
 
-    -- Attendance date
     attendance_date DATE NOT NULL,
 
-    -- Attendance status
     attendance_status VARCHAR(20) NOT NULL
         CHECK (
-            attendance_status IN (
-                'present',
-                'absent',
-                'late',
-                'half_day',
-                'on_leave'
-            )
+            attendance_status IN ('present', 'absent')
         ),
 
-    -- Attendance time
-    check_in_time TIMESTAMPTZ,
-
-    -- Remarks
     remarks TEXT,
 
-    -- Person recording attendance
-    recorded_by UUID,
+    recorded_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
-    -- Creation and modification tracking
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_by UUID,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_by UUID,
+    created_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
-    -- Soft deletion
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
+
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_at TIMESTAMPTZ,
-    deleted_by UUID,
+    deleted_by UUID
+        REFERENCES public.user_accounts(user_id)
+        ON DELETE RESTRICT,
 
-    -- One attendance record per student per date
     CONSTRAINT uq_student_attendance_date
-        UNIQUE (
-            tenant_id,
-            student_id,
-            attendance_date
-        ),
+        UNIQUE (tenant_id, student_id, attendance_date),
 
-    -- Check-in time consistency
-    CONSTRAINT chk_student_attendance_check_in
+    CONSTRAINT chk_student_attendance_deletion
         CHECK (
-            attendance_status IN ('present', 'late', 'half_day')
-            OR check_in_time IS NULL
-        ),
-
-    -- Deletion consistency
-    CONSTRAINT chk_student_attendance_deletion_status
-        CHECK (
-            (is_deleted = FALSE
+            (
+                is_deleted = FALSE
                 AND deleted_at IS NULL
-                AND deleted_by IS NULL)
+                AND deleted_by IS NULL
+            )
             OR
-            (is_deleted = TRUE
-                AND deleted_at IS NOT NULL)
+            (
+                is_deleted = TRUE
+                AND deleted_at IS NOT NULL
+                AND deleted_by IS NOT NULL
+            )
         )
-
 );
 
 -- ============================================
@@ -105,50 +76,44 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    enrollment_tenant_id UUID;
-    enrollment_student_id UUID;
-    enrollment_deleted BOOLEAN;
-    enrollment_status_value VARCHAR(30);
+    v_tenant UUID;
+    v_student UUID;
+    v_deleted BOOLEAN;
+    v_status VARCHAR(30);
 BEGIN
+    -- Validate student belongs to this tenant.
+    PERFORM 1
+    FROM public.students
+    WHERE student_id = NEW.student_id
+      AND tenant_id = NEW.tenant_id
+      AND is_deleted = FALSE
+    FOR SHARE;
 
-    SELECT
-        tenant_id,
-        student_id,
-        is_deleted,
-        enrollment_status
-    INTO
-        enrollment_tenant_id,
-        enrollment_student_id,
-        enrollment_deleted,
-        enrollment_status_value
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Invalid or deleted student for this school';
+    END IF;
+
+    -- Validate enrollment belongs to the student and tenant.
+    SELECT tenant_id, student_id, is_deleted, enrollment_status
+    INTO v_tenant, v_student, v_deleted, v_status
     FROM public.student_enrollments
-    WHERE enrollment_id = NEW.enrollment_id;
+    WHERE enrollment_id = NEW.enrollment_id
+    FOR SHARE;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Student enrollment does not exist';
     END IF;
 
-    IF enrollment_tenant_id <> NEW.tenant_id THEN
-        RAISE EXCEPTION 'Enrollment belongs to another school';
+    IF v_tenant <> NEW.tenant_id
+       OR v_student <> NEW.student_id THEN
+        RAISE EXCEPTION 'Enrollment does not match the student and school';
     END IF;
 
-    IF enrollment_student_id <> NEW.student_id THEN
-        RAISE EXCEPTION 'Enrollment does not belong to this student';
-    END IF;
-
-    IF enrollment_deleted = TRUE THEN
-        RAISE EXCEPTION 'Cannot record attendance for a deleted enrollment';
-    END IF;
-
-    IF enrollment_status_value NOT IN (
-        'active',
-        'promoted'
-    ) THEN
-        RAISE EXCEPTION 'Attendance cannot be recorded for this enrollment status';
+    IF v_deleted OR v_status NOT IN ('active', 'promoted') THEN
+        RAISE EXCEPTION 'Attendance cannot be recorded for this enrollment';
     END IF;
 
     RETURN NEW;
-
 END;
 $$;
 
@@ -165,24 +130,44 @@ EXECUTE FUNCTION public.validate_student_attendance();
 -- Indexes
 -- ============================================
 
-CREATE INDEX idx_student_attendance_tenant_id
-ON public.student_attendance (tenant_id);
+CREATE INDEX idx_student_attendance_tenant
+    ON public.student_attendance (tenant_id);
 
-CREATE INDEX idx_student_attendance_student_id
-ON public.student_attendance (student_id);
+CREATE INDEX idx_student_attendance_student
+    ON public.student_attendance (student_id);
 
-CREATE INDEX idx_student_attendance_enrollment_id
-ON public.student_attendance (enrollment_id);
+CREATE INDEX idx_student_attendance_enrollment
+    ON public.student_attendance (enrollment_id);
 
 CREATE INDEX idx_student_attendance_date
-ON public.student_attendance (tenant_id, attendance_date);
+    ON public.student_attendance (tenant_id, attendance_date);
 
 CREATE INDEX idx_student_attendance_status
-ON public.student_attendance (tenant_id, attendance_status);
+    ON public.student_attendance
+    (tenant_id, attendance_status)
+    WHERE is_deleted = FALSE;
 
 CREATE INDEX idx_student_attendance_deleted
-ON public.student_attendance (tenant_id, deleted_at)
-WHERE is_deleted = TRUE;
+    ON public.student_attendance (tenant_id, deleted_at)
+    WHERE is_deleted = TRUE;
+
+-- ============================================
+-- Updated Timestamp Trigger
+-- ============================================
+
+CREATE TRIGGER trg_student_attendance_updated_at
+BEFORE UPDATE ON public.student_attendance
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+-- ============================================
+-- Row Level Security
+-- ============================================
+
+ALTER TABLE public.student_attendance
+ENABLE ROW LEVEL SECURITY;
+
+-- RLS policies will be added during the security migration phase.
 
 -- ============================================
 -- End of Migration 027
