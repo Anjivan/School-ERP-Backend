@@ -1,7 +1,8 @@
-// List, view, add and edit records that belong to one school
+// List, view, add, edit and delete records that belong to one school
 const express = require("express");
 const requireAuth = require("../middlewares/auth.middleware");
 const allow = require("../middlewares/school.middleware");
+const createAdmin = require("../config/supabase-admin");
 
 const isId = (v) => /^[0-9a-f-]{36}$/i.test(v);
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
@@ -15,6 +16,17 @@ const searchable = {
     sections: ["section_name", "section_code"],
     subjects: ["subject_name", "subject_code"]
 };
+
+// Tables that allow delete, with the records that block it
+const deletable = {
+    students: [],
+    staff: ["teacher_class_subject_assignments:teacher_staff_id"],
+    guardians: ["student_guardians:guardian_id"],
+    classes: ["sections:class_id", "class_subjects:class_id"],
+    sections: ["student_enrollments:section_id", "teacher_class_subject_assignments:section_id"],
+    subjects: ["class_subjects:subject_id"]
+};
+const deletePermission = { students: "STUDENTS.DELETE", staff: "STAFF.DELETE" };
 
 module.exports = ({ table, id, read, refs = {}, order = "display_order",
     view = "ACADEMICS.VIEW", add = "ACADEMICS.MANAGE", edit = "ACADEMICS.MANAGE" }) => {
@@ -78,6 +90,38 @@ module.exports = ({ table, id, read, refs = {}, order = "display_order",
 
     router.post("/", requireAuth, allow(add), save);
     router.put("/:id", requireAuth, allow(edit), save);
+
+    if (deletable[table]) {
+        router.delete("/:id", requireAuth, allow(deletePermission[table] || edit), async (req, res) => {
+            if (!isId(req.params.id)) return fail(res, 404, "Record not found");
+            const admin = createAdmin();
+
+            for (const link of deletable[table]) {
+                const [child, column] = link.split(":");
+                const { count, error } = await admin.from(child)
+                    .select(column, { count: "exact", head: true })
+                    .eq("tenant_id", req.schoolId).eq(column, req.params.id).eq("is_deleted", false);
+                if (error) throw error;
+                if (count) return fail(res, 409, "This record is in use, so it cannot be deleted");
+            }
+
+            const { data, error } = await admin.from(table).update({
+                is_deleted: true, deleted_at: new Date().toISOString(), deleted_by: req.user.user_id
+            }).eq(id, req.params.id).eq("tenant_id", req.schoolId)
+                .eq("is_deleted", false).select().maybeSingle();
+            if (error) throw error;
+            if (!data) return fail(res, 404, "Record not found");
+
+            // A deleted person can no longer use their login in this school
+            if (data.user_id) {
+                const block = await admin.from("school_memberships")
+                    .update({ membership_status: "inactive" })
+                    .eq("tenant_id", req.schoolId).eq("user_id", data.user_id);
+                if (block.error) throw block.error;
+            }
+            res.json({ success: true, message: "Deleted", data: {} });
+        });
+    }
 
     return router;
 };
