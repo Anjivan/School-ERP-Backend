@@ -31,7 +31,8 @@ module.exports = ({ table, id, read, refs = {}, order = "display_order",
                 .insert({ ...row, tenant_id: req.schoolId, created_by: req.user.user_id });
 
         const { data, error } = await query.select().maybeSingle();
-        if (error?.code === "23505") return fail(res, 409, "This code already exists");
+        if (error?.code === "23505") return fail(res, 409, "This record already exists");
+if (error?.code === "P0001") return fail(res, 400, error.message);
         if (error) throw error;
         if (!data) return fail(res, 404, "Record not found");
         res.status(req.params.id ? 200 : 201).json({ success: true, message: "Saved", data });
