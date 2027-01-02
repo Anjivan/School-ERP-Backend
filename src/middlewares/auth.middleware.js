@@ -20,7 +20,7 @@ module.exports = async (req, res, next) => {
     if (dbError) throw dbError;
 
     if (!account || account.is_deleted || account.account_status !== "active") {
-        return res.status(403).json({ success: false, message: "Account not active" });
+        return res.status(403).json({ success: false, message: "This account is not active or registered. Contact your school administrator." });
     }
 
     req.user = account;
