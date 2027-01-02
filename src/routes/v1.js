@@ -26,7 +26,9 @@ const routes = {
     "/leave-types": "leave-management/leave-types.routes",
     "/leave-balances": "leave-management/leave-balances.routes",
     "/attendance": "attendance/attendance.routes",
-    "/timetable-periods": "timetable/periods.routes"
+    "/timetable-periods": "timetable/periods.routes",
+    "/timetables": "timetable/timetables.routes",
+    "/timetable-entries": "timetable/entries.routes"
 };
 
 for (const [path, file] of Object.entries(routes)) {
