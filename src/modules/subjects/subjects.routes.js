@@ -1,3 +1,4 @@
-const router = require("express").Router();
+const crud = require("../../shared/crud");
+const { readSubject } = require("./subjects.validation");
 
-module.exports = router;
+module.exports = crud({ table: "subjects", id: "subject_id", read: readSubject });
