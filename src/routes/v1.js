@@ -13,4 +13,8 @@ router.use("/subjects", require("../modules/subjects/subjects.routes"));
 router.use("/class-subjects", require("../modules/subjects/class-subjects.routes"));
 router.use("/staff", require("../modules/staff/staff.routes"));
 router.use("/teacher-assignments", require("../modules/staff/teacher-assignments.routes"));
+router.use("/students", require("../modules/students/students.routes"));
+router.use("/guardians", require("../modules/parents/parents.routes"));
+router.use("/student-guardians", require("../modules/students/student-guardians.routes"));
+
 module.exports = router;
