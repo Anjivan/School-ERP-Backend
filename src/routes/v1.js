@@ -29,7 +29,11 @@ const routes = {
     "/timetable-periods": "timetable/periods.routes",
     "/timetables": "timetable/timetables.routes",
     "/timetable-entries": "timetable/entries.routes",
-    "/homework": "homework/homework.routes"
+    "/homework": "homework/homework.routes",
+    "/examination-types": "examinations/types.routes",
+    "/examinations": "examinations/examinations.routes",
+    "/examination-class-sections": "examinations/class-sections.routes",
+    "/examination-subjects": "examinations/subjects.routes"
 };
 
 for (const [path, file] of Object.entries(routes)) {
