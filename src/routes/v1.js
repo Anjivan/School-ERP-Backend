@@ -16,5 +16,6 @@ router.use("/teacher-assignments", require("../modules/staff/teacher-assignments
 router.use("/students", require("../modules/students/students.routes"));
 router.use("/guardians", require("../modules/parents/parents.routes"));
 router.use("/student-guardians", require("../modules/students/student-guardians.routes"));
+router.use("/enrollments", require("../modules/admissions/enrollments.routes"));
 
 module.exports = router;
