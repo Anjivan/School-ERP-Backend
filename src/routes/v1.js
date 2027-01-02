@@ -24,7 +24,8 @@ const routes = {
     "/school/settings": "schools/settings.routes",
     "/leave": "leave-management/leave.routes",
     "/leave-types": "leave-management/leave-types.routes",
-    "/leave-balances": "leave-management/leave-balances.routes"
+    "/leave-balances": "leave-management/leave-balances.routes",
+    "/attendance": "attendance/attendance.routes"
 };
 
 for (const [path, file] of Object.entries(routes)) {
