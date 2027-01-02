@@ -36,7 +36,11 @@ const routes = {
     "/examinations": "examinations/examinations.routes",
     "/examination-class-sections": "examinations/class-sections.routes",
     "/examination-subjects": "examinations/subjects.routes",
-    "/results": "grades-results/grades-results.routes"
+    "/results": "grades-results/grades-results.routes",
+    "/fee-categories": "fees/categories.routes",
+    "/fee-structures": "fees/structures.routes",
+    "/fee-structure-items": "fees/structure-items.routes",
+    "/student-fees": "fees/student-fees.routes"
 };
 
 for (const [path, file] of Object.entries(routes)) {
