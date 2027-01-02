@@ -32,7 +32,7 @@ module.exports = ({ table, id, read, refs = {}, order = "display_order",
 
         const { data, error } = await query.select().maybeSingle();
         if (error?.code === "23505") return fail(res, 409, "This record already exists");
-if (error?.code === "P0001") return fail(res, 400, error.message);
+        if (error?.code === "P0001") return fail(res, 400, error.message);
         if (error) throw error;
         if (!data) return fail(res, 404, "Record not found");
         res.status(req.params.id ? 200 : 201).json({ success: true, message: "Saved", data });
@@ -40,7 +40,7 @@ if (error?.code === "P0001") return fail(res, 400, error.message);
 
     router.get("/", requireAuth, allow(view), async (req, res) => {
         const { data, error } = await req.db.from(table).select()
-            .eq("tenant_id", req.schoolId).eq("is_deleted", false).order("display_order");
+            .eq("tenant_id", req.schoolId).eq("is_deleted", false).order(order);
         if (error) throw error;
         res.json({ success: true, message: "Success", data });
     });
