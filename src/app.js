@@ -4,6 +4,9 @@ const v1Routes = require("./routes/v1");
 
 const app = express();
 
+// Render sits in front of the app; this gives the visitor's real address
+app.set("trust proxy", 1);
+
 app.use(cors());
 app.use(express.json());
 
