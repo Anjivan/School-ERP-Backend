@@ -1086,7 +1086,7 @@ WITH CHECK (
           AND ex.is_deleted = FALSE
           AND ex.results_published = FALSE
           AND (
-              public.is_school_admin(tenant_id)
+             public.is_school_admin(examination_results.tenant_id)
               OR EXISTS (
                   SELECT 1
                   FROM public.teacher_class_subject_assignments tca
@@ -1142,7 +1142,7 @@ USING (
           AND ecs.is_deleted = FALSE
           AND ex.is_deleted = FALSE
           AND (
-              public.is_school_admin(tenant_id)
+              public.is_school_admin(examination_results.tenant_id)
               OR EXISTS (
                   SELECT 1
                   FROM public.teacher_class_subject_assignments tca
