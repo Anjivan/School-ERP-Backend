@@ -6,7 +6,7 @@ const allow = require("../middlewares/school.middleware");
 const isId = (v) => /^[0-9a-f-]{36}$/i.test(v);
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
-module.exports = ({ table, id, read, refs = {} }) => {
+module.exports = ({ table, id, read, refs = {}, order = "display_order" }) => {
     const router = express.Router();
 
     const save = async (req, res) => {
