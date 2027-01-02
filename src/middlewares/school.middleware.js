@@ -3,12 +3,16 @@ const createAdmin = require("../config/supabase-admin");
 // API path and the switch that controls it
 const switches = {
     attendance: "has_attendance",
-    fees: "has_fees",
+    "fee-categories": "has_fees",
+    "fee-structures": "has_fees",
+    "fee-structure-items": "has_fees",
+    "student-fees": "has_fees",
     payments: "has_fees",
     transport: "has_transport",
-    hostel: "has_hostel"
+    hostel: "has_hostel",
+    notifications: "has_notifications"
 };
-const defaults = { has_attendance: true, has_fees: true, has_transport: false, has_hostel: false };
+const defaults = { has_attendance: true, has_fees: true };
 
 // Checks the user's permission, and that the school has this module
 module.exports = (permission) => async (req, res, next) => {
