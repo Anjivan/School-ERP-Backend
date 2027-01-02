@@ -6,11 +6,21 @@ const fail = (res, status, message) => res.status(status).json({ success: false,
 const ok = (res, data, status = 200) => res.status(status).json({ success: true, message: "Success", data });
 const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 const isId = (v) => /^[0-9a-f-]{36}$/i.test(v);
+const contact = ["email", "phone", "address", "city", "state", "country"];
 
 router.get("/", platform("SCHOOLS.VIEW"), async (req, res) => {
     const { data, error } = await createAdmin().from("schools").select()
         .eq("is_deleted", false).order("school_name");
     if (error) throw error;
+    ok(res, data);
+});
+
+router.get("/:id", platform("SCHOOLS.VIEW"), async (req, res) => {
+    if (!isId(req.params.id)) return fail(res, 404, "School not found");
+    const { data, error } = await createAdmin().from("schools").select()
+        .eq("tenant_id", req.params.id).eq("is_deleted", false).maybeSingle();
+    if (error) throw error;
+    if (!data) return fail(res, 404, "School not found");
     ok(res, data);
 });
 
@@ -23,7 +33,9 @@ router.post("/", platform("SCHOOLS.CREATE"), async (req, res) => {
     if (!school.school_code || !school.school_name) {
         return fail(res, 400, "school_code and school_name are required");
     }
-    for (const key of ["email", "phone", "address", "city", "state"]) school[key] = text(body[key]);
+    for (const key of contact) {
+        if (text(body[key])) school[key] = text(body[key]);
+    }
 
     const admin = createAdmin();
     const { data, error } = await admin.from("schools").insert(school).select().single();
@@ -33,6 +45,21 @@ router.post("/", platform("SCHOOLS.CREATE"), async (req, res) => {
     const settings = await admin.from("school_settings").insert({ tenant_id: data.tenant_id });
     if (settings.error) throw settings.error;
     ok(res, data, 201);
+});
+
+router.put("/:id", platform("SCHOOLS.UPDATE"), async (req, res) => {
+    const changes = {};
+    for (const key of ["school_name", ...contact]) {
+        if (text(req.body?.[key])) changes[key] = text(req.body[key]);
+    }
+    if (!isId(req.params.id) || !Object.keys(changes).length) return fail(res, 400, "Nothing to update");
+
+    const { data, error } = await createAdmin().from("schools").update(changes)
+        .eq("tenant_id", req.params.id).eq("is_deleted", false).select().maybeSingle();
+    if (["23514", "22001"].includes(error?.code)) return fail(res, 400, "Please check the details entered");
+    if (error) throw error;
+    if (!data) return fail(res, 404, "School not found");
+    ok(res, data);
 });
 
 router.patch("/:id/status", platform("SCHOOLS.SUSPEND"), async (req, res) => {
