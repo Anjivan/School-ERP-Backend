@@ -1,10 +1,12 @@
 const router = require("express").Router();
 const controller = require("./auth.controller");
 const password = require("./password.controller");
+const studentLogin = require("./student-login.controller");
 const requireAuth = require("../../middlewares/auth.middleware");
 const allow = require("../../middlewares/school.middleware");
 
 router.post("/login", controller.login);
+router.post("/student-login", studentLogin);
 router.post("/refresh", controller.refresh);
 router.post("/logout", requireAuth, controller.logout);
 router.get("/me", requireAuth, controller.me);
