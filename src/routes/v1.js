@@ -6,6 +6,7 @@ router.get("/health", (req, res) => {
 });
 
 router.use("/auth", require("../modules/auth/auth.routes"));
+router.use("/platform/schools", require("../modules/schools/platform.routes"));
 router.use("/users", require("../modules/users/users.routes"));
 router.use("/academic-years", require("../modules/academic-years/academic-years.routes"));
 router.use("/classes", require("../modules/classes/classes.routes"));
