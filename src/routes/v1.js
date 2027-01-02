@@ -19,5 +19,6 @@ router.use("/student-guardians", require("../modules/students/student-guardians.
 router.use("/enrollments", require("../modules/admissions/enrollments.routes"));
 router.use("/school/settings", require("../modules/schools/settings.routes"));
 router.use("/leave", require("../modules/leave-management/leave.routes"));
+router.use("/leave-types", require("../modules/leave-management/leave-types.routes"));
 
 module.exports = router;
