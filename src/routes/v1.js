@@ -7,6 +7,7 @@ router.get("/health", (req, res) => {
 
 const routes = {
     "/auth": "auth/auth.routes",
+    "/my": "users/my.routes",
     "/platform/schools": "schools/platform.routes",
     "/users": "users/users.routes",
     "/roles": "roles-permissions/roles.routes",
