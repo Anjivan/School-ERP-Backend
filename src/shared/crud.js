@@ -6,7 +6,8 @@ const allow = require("../middlewares/school.middleware");
 const isId = (v) => /^[0-9a-f-]{36}$/i.test(v);
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
-module.exports = ({ table, id, read, refs = {}, order = "display_order" }) => {
+module.exports = ({ table, id, read, refs = {}, order = "display_order",
+    view = "ACADEMICS.VIEW", add = "ACADEMICS.MANAGE", edit = "ACADEMICS.MANAGE" }) => {
     const router = express.Router();
 
     const save = async (req, res) => {
@@ -36,14 +37,14 @@ module.exports = ({ table, id, read, refs = {}, order = "display_order" }) => {
         res.status(req.params.id ? 200 : 201).json({ success: true, message: "Saved", data });
     };
 
-    router.get("/", requireAuth, allow("ACADEMICS.VIEW"), async (req, res) => {
+    router.get("/", requireAuth, allow(view), async (req, res) => {
         const { data, error } = await req.db.from(table).select()
             .eq("tenant_id", req.schoolId).eq("is_deleted", false).order("display_order");
         if (error) throw error;
         res.json({ success: true, message: "Success", data });
     });
-    router.post("/", requireAuth, allow("ACADEMICS.MANAGE"), save);
-    router.put("/:id", requireAuth, allow("ACADEMICS.MANAGE"), save);
+    router.post("/", requireAuth, allow(add), save);
+    router.put("/:id", requireAuth, allow(edit), save);
 
     return router;
 };

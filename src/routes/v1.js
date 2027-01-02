@@ -11,5 +11,6 @@ router.use("/classes", require("../modules/classes/classes.routes"));
 router.use("/sections", require("../modules/sections/sections.routes"));
 router.use("/subjects", require("../modules/subjects/subjects.routes"));
 router.use("/class-subjects", require("../modules/subjects/class-subjects.routes"));
+router.use("/staff", require("../modules/staff/staff.routes"));
 
 module.exports = router;
