@@ -7,7 +7,9 @@ router.get("/health", (req, res) => {
 
 const routes = {
     "/auth": "auth/auth.routes",
+    "/my": "users/my.routes",
     "/platform/schools": "schools/platform.routes",
+    "/platform/school-modules": "schools/modules.routes",
     "/users": "users/users.routes",
     "/roles": "roles-permissions/roles.routes",
     "/academic-years": "academic-years/academic-years.routes",
@@ -37,7 +39,8 @@ const routes = {
     "/results": "grades-results/grades-results.routes",
     "/fee-categories": "fees/categories.routes",
     "/fee-structures": "fees/structures.routes",
-    "/fee-structure-items": "fees/structure-items.routes"
+    "/fee-structure-items": "fees/structure-items.routes",
+    "/student-fees": "fees/student-fees.routes"
 };
 
 for (const [path, file] of Object.entries(routes)) {
