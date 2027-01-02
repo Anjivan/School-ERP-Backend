@@ -1,4 +1,4 @@
-// List, add and edit records that belong to one school
+// List, view, add and edit records that belong to one school
 const express = require("express");
 const requireAuth = require("../middlewares/auth.middleware");
 const allow = require("../middlewares/school.middleware");
@@ -6,9 +6,21 @@ const allow = require("../middlewares/school.middleware");
 const isId = (v) => /^[0-9a-f-]{36}$/i.test(v);
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
+// Columns that ?search= looks in
+const searchable = {
+    students: ["first_name", "last_name", "admission_number"],
+    staff: ["first_name", "last_name", "employee_number", "phone"],
+    guardians: ["first_name", "last_name", "phone"],
+    classes: ["class_name", "class_code"],
+    sections: ["section_name", "section_code"],
+    subjects: ["subject_name", "subject_code"]
+};
+
 module.exports = ({ table, id, read, refs = {}, order = "display_order",
     view = "ACADEMICS.VIEW", add = "ACADEMICS.MANAGE", edit = "ACADEMICS.MANAGE" }) => {
     const router = express.Router();
+    const records = (req) => req.db.from(table).select("*", { count: "exact" })
+        .eq("tenant_id", req.schoolId).eq("is_deleted", false);
 
     const save = async (req, res) => {
         const row = read(req.body);
@@ -39,11 +51,31 @@ module.exports = ({ table, id, read, refs = {}, order = "display_order",
     };
 
     router.get("/", requireAuth, allow(view), async (req, res) => {
-        const { data, error } = await req.db.from(table).select()
-            .eq("tenant_id", req.schoolId).eq("is_deleted", false).order(order);
+        let query = records(req).order(order);
+
+        // Remove symbols that have a special meaning in the database search
+        const term = String(req.query.search || "").replace(/[,()%*\\"]/g, "").trim();
+        if (term && searchable[table]) {
+            query = query.or(searchable[table].map((c) => `${c}.ilike.%${term}%`).join(","));
+        }
+
+        // ?page=1 gives 20 records. Without it, the list is returned as before
+        const page = parseInt(req.query.page, 10);
+        if (page > 0) query = query.range((page - 1) * 20, page * 20 - 1);
+
+        const { data, error, count } = await query;
         if (error) throw error;
+        res.json({ success: true, message: "Success", data, total: count });
+    });
+
+    router.get("/:id", requireAuth, allow(view), async (req, res) => {
+        if (!isId(req.params.id)) return fail(res, 404, "Record not found");
+        const { data, error } = await records(req).eq(id, req.params.id).maybeSingle();
+        if (error) throw error;
+        if (!data) return fail(res, 404, "Record not found");
         res.json({ success: true, message: "Success", data });
     });
+
     router.post("/", requireAuth, allow(add), save);
     router.put("/:id", requireAuth, allow(edit), save);
 
